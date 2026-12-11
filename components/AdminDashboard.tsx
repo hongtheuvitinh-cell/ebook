@@ -8,7 +8,7 @@ import {
   PlusCircle, LayoutGrid, PencilLine, FilePlus2, ListPlus, CornerDownRight, 
   PlusSquare, ListTree, Link2, Hash, FolderTree, FilePlus, Minus, 
   GitBranch, GitCommit, MoveRight, Eye, EyeOff, CheckCircle2, Send,
-  FileCode, Music, AlertTriangle, ChevronRightCircle, Save, X as CloseIcon
+  FileCode, Music, AlertTriangle, ChevronRightCircle, Save, X as CloseIcon, Globe
 } from 'lucide-react';
 import { supabase } from '../services/supabaseClient';
 
@@ -32,7 +32,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ books, setBooks, catego
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editFormData, setEditFormData] = useState({ title: '', url: '', stt: 0 });
 
-  const [newBook, setNewBook] = useState({ title: '', author: '', url: '', categoryId: '', contentType: 'pdf' as 'pdf' | 'image' | 'audio', isVisible: true });
+  const [newBook, setNewBook] = useState({ title: '', author: '', url: '', categoryId: '', contentType: 'pdf' as 'pdf' | 'image' | 'audio' | 'web', isVisible: true });
   const [newCategory, setNewCategory] = useState({ name: '', description: '', parentId: '' });
 
   const handleAddBook = async (e: React.FormEvent) => {
@@ -40,14 +40,20 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ books, setBooks, catego
     if (!newBook.title || !newBook.url) return;
     setIsProcessing(true);
     try {
-      const { error } = await supabase.from('books').insert({
+      const payload = {
         title: newBook.title, 
         author: newBook.author || 'Chưa rõ',
         url: newBook.url, 
         category_id: newBook.categoryId || null,
         content_type: newBook.contentType, 
         is_visible: newBook.isVisible
-      });
+      };
+      let { error } = await supabase.from('books').insert(payload);
+      // Fallback nếu DB Supabase có ràng buộc CHECK chỉ cho phép pdf/image/audio
+      if (error && newBook.contentType === 'web' && (error.message?.includes('check') || error.message?.includes('content_type'))) {
+        const retry = await supabase.from('books').insert({ ...payload, content_type: 'pdf' });
+        error = retry.error;
+      }
       if (error) throw error;
       setNewBook({ title: '', author: '', url: '', categoryId: '', contentType: 'pdf', isVisible: true });
       onRefresh();
@@ -167,7 +173,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ books, setBooks, catego
                    <div className="flex items-center gap-1.5 text-[8px] font-black text-indigo-400 uppercase tracking-widest mb-3"><CornerDownRight size={12} /> Bài mới cho: {item.title}</div>
                    <div className="grid grid-cols-12 gap-2">
                       <div className="col-span-6"><input type="text" placeholder="Tên bài..." value={newChildItem.title} onChange={e => setNewChildItem({...newChildItem, title: e.target.value})} className="w-full bg-black border border-white/5 rounded-lg p-2.5 text-xs text-white outline-none" /></div>
-                      <div className="col-span-4"><input type="text" placeholder="Link PDF..." value={newChildItem.url} onChange={e => setNewChildItem({...newChildItem, url: e.target.value})} className="w-full bg-black border border-white/5 rounded-lg p-2.5 text-[11px] text-white outline-none" /></div>
+                      <div className="col-span-4"><input type="text" placeholder="Link PDF / HTML / Web..." value={newChildItem.url} onChange={e => setNewChildItem({...newChildItem, url: e.target.value})} className="w-full bg-black border border-white/5 rounded-lg p-2.5 text-[11px] text-white outline-none" /></div>
                       <div className="col-span-2"><button onClick={() => handleAddChildItem(book.id)} className="w-full h-full bg-indigo-600 text-white font-black rounded-lg text-[9px] uppercase hover:bg-indigo-500">THÊM</button></div>
                    </div>
                 </div>
@@ -217,9 +223,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ books, setBooks, catego
             <form onSubmit={handleAddBook} className="grid grid-cols-12 gap-4 relative z-10">
               <div className="col-span-4 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Tiêu đề</label><input type="text" value={newBook.title} onChange={e => setNewBook({...newBook, title: e.target.value})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-white focus:border-indigo-500 outline-none" required /></div>
               <div className="col-span-3 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Tác giả</label><input type="text" value={newBook.author} onChange={e => setNewBook({...newBook, author: e.target.value})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-white focus:border-indigo-500 outline-none" /></div>
-              <div className="col-span-3 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Loại</label><select value={newBook.contentType} onChange={e => setNewBook({...newBook, contentType: e.target.value as any})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-indigo-400 font-bold outline-none"><option value="pdf">📄 PDF</option><option value="image">🖼️ Ảnh / Slide</option><option value="audio">🎧 Audio</option></select></div>
+              <div className="col-span-3 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Loại</label><select value={newBook.contentType} onChange={e => setNewBook({...newBook, contentType: e.target.value as any})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-indigo-400 font-bold outline-none"><option value="pdf">📄 PDF</option><option value="image">🖼️ Ảnh / Slide</option><option value="audio">🎧 Audio</option><option value="web">🌐 HTML / Link Web</option></select></div>
               <div className="col-span-2 flex items-end"><button type="submit" className="w-full h-[45px] bg-indigo-600 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-indigo-500 shadow-lg">Lưu lại</button></div>
-              <div className="col-span-8 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Đường dẫn chính (Google Drive / Link file)</label><input type="text" value={newBook.url} onChange={e => setNewBook({...newBook, url: e.target.value})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-white focus:border-indigo-500 outline-none" required /></div>
+              <div className="col-span-8 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Đường dẫn chính (Drive / GitHub / HTML / Link Web)</label><input type="text" value={newBook.url} onChange={e => setNewBook({...newBook, url: e.target.value})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-white focus:border-indigo-500 outline-none" required /></div>
               <div className="col-span-4 space-y-1.5"><label className="text-[8px] font-black text-slate-500 uppercase ml-1">Chuyên mục</label><select value={newBook.categoryId} onChange={e => setNewBook({...newBook, categoryId: e.target.value})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs text-white outline-none"><option value="">-- Mặc định --</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             </form>
           </div>
@@ -230,7 +236,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ books, setBooks, catego
                 <div className="p-5 flex flex-col md:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <div className="w-10 h-12 bg-slate-800 rounded-xl flex flex-col items-center justify-center text-indigo-400 border border-white/5">
-                      {book.contentType === 'audio' ? <Music size={18} /> : book.contentType === 'image' ? <ImageIcon size={18} /> : <PdfIcon size={18} />}
+                      {book.contentType === 'audio' ? <Music size={18} /> : book.contentType === 'image' ? <ImageIcon size={18} /> : book.contentType === 'web' ? <Globe size={18} /> : <PdfIcon size={18} />}
                       <span className="text-[6px] font-black uppercase mt-1 opacity-50">{book.contentType}</span>
                     </div>
                     <div>

@@ -23,7 +23,8 @@ const getEnv = (key: string): string => {
 };
 
 // Lấy key
-const supabaseUrl = getEnv('VITE_SUPABASE_URL');
+const rawSupabaseUrl = getEnv('VITE_SUPABASE_URL');
+const supabaseUrl = rawSupabaseUrl.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
 const supabaseAnonKey = getEnv('VITE_SUPABASE_ANON_KEY');
 
 // Kiểm tra nếu thiếu key

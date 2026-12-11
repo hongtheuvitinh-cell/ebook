@@ -1,5 +1,5 @@
 
-import { GoogleGenAI, GenerateContentResponse, Tool } from "@google/genai";
+import { GoogleGenAI, GenerateContentResponse } from "@google/genai";
 
 // Luôn tạo instance mới để đảm bảo lấy API_KEY vừa được cập nhật từ window.aistudio
 const getAiClient = () => {
@@ -95,7 +95,8 @@ export const analyzeNotebookSources = async (
       sourceContext += "---\n";
     });
 
-    const tools: Tool[] = hasUrl ? [{ googleSearch: {} }] : [];
+    // Removed Tool[] type annotation as it's not a standard export of @google/genai
+    const tools = hasUrl ? [{ googleSearch: {} }] : [];
 
     const chat = ai.chats.create({
       model: 'gemini-3-flash-preview',

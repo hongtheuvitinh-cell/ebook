@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { ShieldCheck, Lock, Mail, AlertCircle, Loader2 } from 'lucide-react';
 import { supabase } from '../services/supabaseClient';

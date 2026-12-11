@@ -19,7 +19,7 @@ export interface Book {
   title: string;
   author: string;
   url: string;
-  contentType: 'pdf' | 'image' | 'audio';
+  contentType: 'pdf' | 'image' | 'audio' | 'web';
   coverUrl?: string;
   categoryId?: string;
   uploadDate: string;

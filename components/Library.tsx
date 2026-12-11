@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Book, Category } from '../types';
-import { BookOpen, Folder, ChevronRight, Home, FolderOpen, Headphones, ImageIcon, Share2 } from 'lucide-react';
+import { BookOpen, Folder, ChevronRight, Home, FolderOpen, Headphones, ImageIcon, Share2, Globe } from 'lucide-react';
 
 interface LibraryProps {
   books: Book[];
@@ -143,7 +143,7 @@ const Library: React.FC<LibraryProps> = ({ books, categories, onSelectBook }) =>
                             </button>
 
                             <div className="absolute top-3 right-3 bg-slate-900/80 backdrop-blur-xl p-1.5 rounded-lg z-20 border border-white/10 shadow-xl scale-90 group-hover:scale-100 transition-transform duration-500">
-                                {book.contentType === 'audio' ? <Headphones size={12} className="text-indigo-400" /> : book.contentType === 'image' ? <ImageIcon size={12} className="text-emerald-400" /> : <BookOpen size={12} className="text-rose-400" />}
+                                {book.contentType === 'audio' ? <Headphones size={12} className="text-indigo-400" /> : book.contentType === 'image' ? <ImageIcon size={12} className="text-emerald-400" /> : book.contentType === 'web' ? <Globe size={12} className="text-sky-400" /> : <BookOpen size={12} className="text-rose-400" />}
                             </div>
 
                             <div className="absolute inset-0 p-4 flex flex-col justify-end items-center text-center z-20">
