@@ -5,20 +5,32 @@ import {
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, 
   Maximize, X, Menu, Loader2, Share2,
   ChevronDown, ChevronRight as ChevronRightIcon, FileText, FolderOpen, Book as BookIcon,
-  Monitor, Headphones, Music
+  Monitor, Headphones, Music, Globe, ExternalLink, RotateCw, AlertTriangle
 } from 'lucide-react';
 import { Book, Chapter } from '../types';
 import PDFPage from './PDFPage';
+import {
+  checkIsDrive,
+  checkIsGitHubHtml,
+  checkIsImageUrl,
+  checkIsAudioUrl,
+  checkIsWebOrHtmlUrl,
+  hasHtmlExtension,
+  getDirectUrl,
+  parseGitHubUrl,
+  injectBaseHref,
+} from '../utils/mediaUtils';
 
 const TreeItem = memo(({ node, level, expandedNodes, toggleExpand, onSelect, isSelected, bookType }: any) => {
   const hasChildren = node.children && node.children.length > 0;
   const isExpanded = expandedNodes.has(node.id);
 
   const isAudio = useMemo(() => {
-    const url = (node.url || '').toLowerCase();
-    return url.match(/\.(mp3|wav|ogg|m4a|mp4|m4b|aac|mpeg)/i) || 
-           (url.includes('drive.google.com') && bookType === 'audio') ||
-           (!hasChildren && bookType === 'audio');
+    return checkIsAudioUrl(node.url || '', !hasChildren ? bookType : undefined);
+  }, [node.url, bookType, hasChildren]);
+
+  const isWeb = useMemo(() => {
+    return checkIsWebOrHtmlUrl(node.url || '', !hasChildren ? bookType : undefined);
   }, [node.url, bookType, hasChildren]);
 
   return (
@@ -35,7 +47,7 @@ const TreeItem = memo(({ node, level, expandedNodes, toggleExpand, onSelect, isS
           <span className="shrink-0">{isExpanded ? <ChevronDown size={14} /> : <ChevronRightIcon size={14} />}</span>
         ) : (
           <span className="w-4 flex justify-center shrink-0 opacity-40">
-            {isAudio ? <Music size={13}/> : <FileText size={13}/>}
+            {isAudio ? <Music size={13}/> : isWeb ? <Globe size={13}/> : <FileText size={13}/>}
           </span>
         )}
         <span className={`text-[12px] truncate tracking-tight leading-snug ${hasChildren ? 'font-black' : 'font-semibold'}`}>{node.title}</span>
@@ -74,25 +86,7 @@ const pdfOptions = {
   disableAutoFetch: true,
 };
 
-const getDirectUrl = (url: string, forIframe: boolean = false) => {
-    if (!url) return '';
-    if (url.includes('drive.google.com')) {
-        const idMatch = url.match(/(?:\/d\/|id=)([\w-]+)/);
-        if (idMatch && idMatch[1]) {
-            const fileId = idMatch[1];
-            if (forIframe) {
-                return `https://drive.google.com/file/d/${fileId}/preview`;
-            }
-            return `https://docs.google.com/uc?export=download&id=${fileId}`;
-        }
-    }
-    return url;
-};
-
-// Hàm kiểm tra link có phải Google Drive không
-const checkIsDrive = (url: string) => {
-    return url && (url.includes('drive.google.com') || url.includes('docs.google.com'));
-};
+// Helper URL parsing & detection được chuyển sang ../utils/mediaUtils.ts
 
 const BookReader: React.FC<BookReaderProps> = ({ book }) => {
   const treeData = useMemo(() => {
@@ -119,8 +113,11 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
     return list;
   }, [treeData, book.url, book.chapters.length]);
 
+  const initialRawUrl = flattenedReadingList[0]?.url || book.url;
+
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [source, setSource] = useState<string>(getDirectUrl(book.url));
+  const [activeRawUrl, setActiveRawUrl] = useState<string>(initialRawUrl);
+  const [source, setSource] = useState<string>(getDirectUrl(initialRawUrl));
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [numPages, setNumPages] = useState<number>(1); 
   const [scale, setScale] = useState(1.0);
@@ -129,26 +126,28 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   
-  // Tự động nhận diện Google Drive để khởi tạo chế độ xem
-  const [useNativeViewer, setUseNativeViewer] = useState(() => checkIsDrive(book.url));
+  // Tự động nhận diện Google Drive / HTML / Link Web để khởi tạo chế độ xem
+  const [useNativeViewer, setUseNativeViewer] = useState(() => 
+    checkIsDrive(initialRawUrl) || checkIsWebOrHtmlUrl(initialRawUrl, book.contentType)
+  );
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [isSharing, setIsSharing] = useState(false);
+
+  // State cho việc nạp & hiển thị file HTML trên GitHub
+  const [htmlSrcDoc, setHtmlSrcDoc] = useState<string | null>(null);
+  const [isHtmlLoading, setIsHtmlLoading] = useState(false);
+  const [htmlFetchError, setHtmlFetchError] = useState<string | null>(null);
+  const [iframeKey, setIframeKey] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const initialLoadRef = useRef(false);
   const [containerSize, setContainerSize] = useState<{width: number, height: number} | null>(null);
 
-  const isImageUrl = useMemo(() => {
-    const url = source.toLowerCase();
-    return url.match(/\.(jpeg|jpg|gif|png|webp)/) || book.contentType === 'image';
-  }, [source, book.contentType]);
-
-  const isAudioUrl = useMemo(() => {
-    const url = source.toLowerCase();
-    return url.match(/\.(mp3|wav|ogg|m4a|mp4|m4b|aac|mpeg)/) || 
-           book.contentType === 'audio' || 
-           source.includes('docs.google.com/uc');
-  }, [source, book.contentType]);
+  const isGitHubHtml = useMemo(() => checkIsGitHubHtml(activeRawUrl), [activeRawUrl]);
+  const isWebOrHtml = useMemo(() => checkIsWebOrHtmlUrl(activeRawUrl, book.contentType), [activeRawUrl, book.contentType]);
+  const isDriveUrl = useMemo(() => checkIsDrive(activeRawUrl), [activeRawUrl]);
+  const isImageUrl = useMemo(() => checkIsImageUrl(activeRawUrl, book.contentType), [activeRawUrl, book.contentType]);
+  const isAudioUrl = useMemo(() => checkIsAudioUrl(activeRawUrl, book.contentType), [activeRawUrl, book.contentType]);
 
   useEffect(() => {
     const rootIds = treeData.filter(n => n.children.length > 0).map(n => n.id);
@@ -173,6 +172,44 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
     }
   }, [pageNumber, source, useNativeViewer]);
 
+  // Nạp nội dung HTML từ GitHub (raw.githubusercontent.com / gist) để hiển thị trực tiếp bằng srcDoc
+  useEffect(() => {
+    if (!isGitHubHtml || !useNativeViewer) {
+      setHtmlSrcDoc(null);
+      setHtmlFetchError(null);
+      setIsHtmlLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const rawUrl = getDirectUrl(activeRawUrl, false);
+    const parsedGh = parseGitHubUrl(activeRawUrl);
+    const baseHref = parsedGh?.jsdelivrBase || rawUrl.substring(0, rawUrl.lastIndexOf('/') + 1);
+
+    setIsHtmlLoading(true);
+    setHtmlFetchError(null);
+    setHtmlSrcDoc(null);
+
+    fetch(rawUrl, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .then((html) => {
+        setHtmlSrcDoc(injectBaseHref(html, baseHref));
+        setIsHtmlLoading(false);
+        setIsLoading(false);
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return;
+        setHtmlFetchError('Không thể tải file HTML từ GitHub. Vui lòng kiểm tra kho lưu trữ có ở chế độ công khai (Public) hay không.');
+        setIsHtmlLoading(false);
+        setIsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [activeRawUrl, isGitHubHtml, useNativeViewer, iframeKey]);
+
   const handleSelectNode = useCallback((node: any) => {
     const idx = flattenedReadingList.findIndex(item => item.id === node.id);
     if (idx !== -1) setCurrentIndex(idx);
@@ -180,9 +217,10 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
     const nodeUrl = node.url || book.url;
     const newSource = getDirectUrl(nodeUrl);
     
-    // TỰ ĐỘNG NHẬN DIỆN GOOGLE DRIVE:
-    // Nếu là link drive thì bật Chế độ Web (native viewer)
-    if (checkIsDrive(nodeUrl)) {
+    setActiveRawUrl(nodeUrl);
+
+    // TỰ ĐỘNG NHẬN DIỆN GOOGLE DRIVE / HTML / LINK WEB:
+    if (checkIsDrive(nodeUrl) || checkIsWebOrHtmlUrl(nodeUrl, book.contentType)) {
         setUseNativeViewer(true);
     } else {
         setUseNativeViewer(false);
@@ -192,6 +230,7 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
         setIsLoading(true);
         setSource(newSource);
         setLoadError(null);
+        setHtmlFetchError(null);
         setPageNumber(1); 
     } else {
         setPageNumber(node.pageNumber || 1);
@@ -205,7 +244,7 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
       url.searchParams.delete('chapterId');
     }
     window.history.pushState({}, '', url.toString());
-  }, [flattenedReadingList, book.url, source]);
+  }, [flattenedReadingList, book.url, book.contentType, source]);
 
   // Tự động nhảy đến bài/chương được chỉ định qua URL khi khởi động
   useEffect(() => {
@@ -230,9 +269,9 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
     setIsLoading(false);
   };
 
-  const onDocumentLoadError = (err: Error) => {
+  const onDocumentLoadError = (_err: Error) => {
     setIsLoading(false);
-    setLoadError("Lỗi nạp file PDF. Vui lòng bật 'Chế độ Gốc'.");
+    setLoadError("Không thể nạp file dưới dạng PDF. Nếu đây là trang web hoặc file HTML, hãy chuyển sang Chế độ Web.");
   };
 
   const handleNext = () => {
@@ -264,9 +303,8 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
   }, [containerSize]);
 
   const iframeUrl = useMemo(() => {
-      const originalUrl = flattenedReadingList[currentIndex]?.url || book.url;
-      return getDirectUrl(originalUrl, true);
-  }, [currentIndex, book.url, flattenedReadingList]);
+      return getDirectUrl(activeRawUrl, true);
+  }, [activeRawUrl]);
 
   const handleShare = () => {
     const url = new URL(window.location.origin + window.location.pathname);
@@ -314,7 +352,7 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
                 <div className="flex items-center gap-1 bg-slate-950/40 p-1 rounded-lg border border-white/5">
                     <button onClick={handlePrev} className="p-1 text-slate-500 hover:text-white rounded transition-all"><ChevronLeft size={16} /></button>
                     {!isImageUrl && !isAudioUrl && !useNativeViewer && <span className="text-[10px] text-slate-200 font-mono font-bold w-16 text-center tracking-tighter">{pageNumber} <span className="text-slate-500 opacity-50 mx-0.5">/</span> {numPages || '--'}</span>}
-                    {(isImageUrl || isAudioUrl || useNativeViewer) && <span className="text-[8px] text-indigo-400 font-black px-2 uppercase tracking-widest">{isAudioUrl ? 'Audio' : useNativeViewer ? 'Gốc' : 'Media'}</span>}
+                    {(isImageUrl || isAudioUrl || useNativeViewer) && <span className="text-[8px] text-indigo-400 font-black px-2 uppercase tracking-widest">{isAudioUrl ? 'Audio' : (isGitHubHtml || hasHtmlExtension(activeRawUrl)) ? 'HTML' : isWebOrHtml ? 'Web' : useNativeViewer ? 'Gốc' : 'Media'}</span>}
                     <button onClick={handleNext} className="p-1 text-slate-500 hover:text-white rounded transition-all"><ChevronRight size={16} /></button>
                 </div>
             </div>
@@ -326,6 +364,26 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
                  >
                     <Monitor size={12} /> {useNativeViewer ? 'Chế độ Web' : 'Chế độ Gốc'}
                  </button>
+               )}
+               {useNativeViewer && activeRawUrl && (
+                 <>
+                   <button
+                     onClick={() => setIframeKey(k => k + 1)}
+                     title="Tải lại trang"
+                     className="p-2 text-slate-400 hover:text-white bg-slate-700/50 rounded-lg border border-white/5 transition-all"
+                   >
+                     <RotateCw size={13} />
+                   </button>
+                   <a
+                     href={activeRawUrl}
+                     target="_blank"
+                     rel="noopener noreferrer"
+                     title="Mở trang này trong tab mới (dùng khi trang web chặn nhúng)"
+                     className="h-8 px-3 rounded-lg flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest bg-slate-700/50 text-sky-400 border border-white/5 hover:text-white hover:bg-sky-600 transition-all"
+                   >
+                     <ExternalLink size={12} /> Mở tab mới
+                   </a>
+                 </>
                )}
                <div className="h-4 w-px bg-white/5 mx-1"></div>
                {!isAudioUrl && !useNativeViewer && (
@@ -349,7 +407,7 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
         )}
 
         <div ref={containerRef} className={`flex-1 overflow-hidden relative flex flex-col`} style={{ background: 'radial-gradient(circle at center, #1e293b 0%, #0f172a 100%)' }}>
-            {isLoading && !loadError && !useNativeViewer && (
+            {((isLoading && !loadError && !useNativeViewer) || (isGitHubHtml && useNativeViewer && isHtmlLoading)) && (
                 <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/50 backdrop-blur-xl">
                     <div className="w-12 h-12 border-4 border-indigo-500/10 border-t-indigo-500 rounded-full animate-spin"></div>
                     <p className="mt-5 text-[9px] text-indigo-400 font-black uppercase tracking-[0.4em] animate-pulse">Đang nạp...</p>
@@ -394,15 +452,68 @@ const BookReader: React.FC<BookReaderProps> = ({ book }) => {
                             <button onClick={handleNext} className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all shadow-lg shadow-indigo-600/20 active:scale-95">Bài sau</button>
                         </div>
                     </div>
+                ) : (isGitHubHtml && useNativeViewer) ? (
+                    <div className="w-full h-full flex flex-col bg-slate-950 overflow-hidden">
+                        {htmlFetchError ? (
+                            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                                <div className="w-14 h-14 bg-amber-500/10 text-amber-400 rounded-2xl flex items-center justify-center mb-4 border border-amber-500/20">
+                                    <AlertTriangle size={28} />
+                                </div>
+                                <p className="text-sm text-slate-300 max-w-md mb-6">{htmlFetchError}</p>
+                                <div className="flex gap-3">
+                                    <button onClick={() => setIframeKey(k => k + 1)} className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all">Thử lại</button>
+                                    <a href={activeRawUrl} target="_blank" rel="noopener noreferrer" className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 border border-white/10 transition-all">
+                                        <ExternalLink size={14} /> Mở link gốc
+                                    </a>
+                                </div>
+                            </div>
+                        ) : htmlSrcDoc !== null ? (
+                            <iframe
+                                key={`${activeRawUrl}-${iframeKey}`}
+                                srcDoc={htmlSrcDoc}
+                                className="w-full flex-1 border-0 bg-white"
+                                title={flattenedReadingList[currentIndex]?.title || book.title}
+                                sandbox="allow-scripts allow-forms allow-popups allow-modals allow-presentation"
+                                onLoad={() => setIsLoading(false)}
+                            />
+                        ) : null}
+                    </div>
                 ) : useNativeViewer ? (
                     <div className="w-full h-full flex flex-col bg-slate-950 overflow-hidden">
                         <iframe 
+                          key={`${iframeUrl}-${iframeKey}`}
                           src={iframeUrl} 
-                          className="w-full flex-1 border-0"
-                          title="Native Previewer"
+                          className={`w-full flex-1 border-0 ${isDriveUrl ? 'bg-slate-950' : 'bg-white'}`}
+                          title={flattenedReadingList[currentIndex]?.title || book.title}
                           onLoad={() => setIsLoading(false)}
-                          allow="autoplay"
+                          allow="autoplay; fullscreen; clipboard-write"
+                          allowFullScreen
                         />
+                    </div>
+                ) : loadError ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                        <div className="w-14 h-14 bg-rose-500/10 text-rose-400 rounded-2xl flex items-center justify-center mb-4 border border-rose-500/20">
+                            <AlertTriangle size={28} />
+                        </div>
+                        <p className="text-sm text-slate-300 max-w-md mb-6">{loadError}</p>
+                        <div className="flex gap-3">
+                            <button
+                                onClick={() => { setLoadError(null); setUseNativeViewer(true); }}
+                                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-lg"
+                            >
+                                <Monitor size={14} /> Mở bằng Chế độ Web
+                            </button>
+                            {activeRawUrl && (
+                                <a
+                                    href={activeRawUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 border border-white/10 transition-all"
+                                >
+                                    <ExternalLink size={14} /> Mở tab mới
+                                </a>
+                            )}
+                        </div>
                     </div>
                 ) : (
                     <div className="flex justify-center w-full">
