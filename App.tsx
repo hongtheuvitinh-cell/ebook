@@ -63,7 +63,7 @@ const App: React.FC = () => {
         title: b.title,
         author: b.author,
         url: b.url,
-        contentType: (b.content_type || 'pdf') as 'pdf' | 'image' | 'audio',
+        contentType: (b.content_type || 'pdf') as 'pdf' | 'image' | 'audio' | 'web',
         coverUrl: b.cover_url,
         categoryId: b.category_id,
         uploadDate: b.upload_date,
